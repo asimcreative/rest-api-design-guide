@@ -23,6 +23,12 @@
 //    ```js run runs the block as a CommonJS script (sloppy mode is available);
 //    ```js run module runs it as an ES module (strict mode, top-level await).
 //
+// 5. Every openapi/*.json file parses as JSON (and therefore as YAML 1.2) and
+//    passes structural checks for an OpenAPI 3.1 document: required fields,
+//    operations with responses, valid status code keys, unique operationIds,
+//    declared path parameters, resolvable $refs, known security schemes and
+//    `required` properties that exist.
+//
 // Fenced code blocks and inline code are ignored for checks 1 to 3.
 
 import { execFile } from 'node:child_process';
@@ -310,6 +316,154 @@ try {
   await rm(workDir, { recursive: true, force: true });
 }
 
+// 5. OpenAPI documents
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
+
+function resolvePointer(doc, ref) {
+  if (!ref.startsWith('#/')) return { external: true };
+  let node = doc;
+  for (const raw of ref.slice(2).split('/')) {
+    const key = decodeURIComponent(raw).replaceAll('~1', '/').replaceAll('~0', '~');
+    if (node === null || typeof node !== 'object' || !(key in node)) return { found: false };
+    node = node[key];
+  }
+  return { found: true, node };
+}
+
+function deref(doc, value) {
+  let current = value;
+  for (let i = 0; i < 20 && current && typeof current === 'object' && typeof current.$ref === 'string'; i += 1) {
+    const result = resolvePointer(doc, current.$ref);
+    if (!result.found) return null;
+    current = result.node;
+  }
+  return current;
+}
+
+function validateOpenApi(doc, rel) {
+  const issues = [];
+  const add = (where, message) => issues.push(`${rel}: ${where}: ${message}`);
+  let operations = 0;
+
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return { issues: [`${rel}: root must be an object`], operations };
+  if (typeof doc.openapi !== 'string' || !/^3\.1\.\d+$/.test(doc.openapi)) add('openapi', 'must be a 3.1.x version string');
+  if (typeof doc.info?.title !== 'string' || !doc.info.title) add('info.title', 'is required');
+  if (typeof doc.info?.version !== 'string' || !doc.info.version) add('info.version', 'is required');
+  if (!doc.paths && !doc.webhooks && !doc.components) add('root', 'needs at least one of paths, webhooks or components');
+
+  // Every $ref must resolve
+  (function walk(node, path) {
+    if (Array.isArray(node)) return node.forEach((item, i) => walk(item, `${path}/${i}`));
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.$ref === 'string') {
+      const result = resolvePointer(doc, node.$ref);
+      if (result.external) add(path, `external $ref "${node.$ref}" is not checked`);
+      else if (!result.found) add(path, `$ref "${node.$ref}" does not resolve`);
+    }
+    for (const [key, value] of Object.entries(node)) walk(value, `${path}/${key}`);
+  })(doc, '#');
+
+  // Schemas: `required` names must be declared in `properties`
+  (function walkSchemas(node, path) {
+    if (Array.isArray(node)) return node.forEach((item, i) => walkSchemas(item, `${path}/${i}`));
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node.required) && node.properties && typeof node.properties === 'object') {
+      for (const name of node.required) {
+        if (!(name in node.properties)) add(path, `required property "${name}" is not defined in properties`);
+      }
+    }
+    for (const [key, value] of Object.entries(node)) walkSchemas(value, `${path}/${key}`);
+  })(doc.components?.schemas ?? {}, '#/components/schemas');
+
+  const schemes = new Set(Object.keys(doc.components?.securitySchemes ?? {}));
+  const checkSecurity = (requirements, where) => {
+    for (const requirement of requirements ?? []) {
+      for (const name of Object.keys(requirement)) {
+        if (!schemes.has(name)) add(where, `security scheme "${name}" is not defined in components.securitySchemes`);
+      }
+    }
+  };
+  checkSecurity(doc.security, 'security');
+
+  const operationIds = new Map();
+  const checkPathItems = (items, kind) => {
+    for (const [name, rawItem] of Object.entries(items ?? {})) {
+      const item = deref(doc, rawItem) ?? {};
+      if (kind === 'paths' && !name.startsWith('/')) add(`paths["${name}"]`, 'path must start with "/"');
+      const templated = kind === 'paths' ? [...name.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]) : [];
+      const pathLevel = (item.parameters ?? []).map((p) => deref(doc, p)).filter(Boolean);
+
+      for (const method of HTTP_METHODS) {
+        const op = item[method];
+        if (!op) continue;
+        operations += 1;
+        const where = `${kind}["${name}"].${method}`;
+
+        if (op.operationId) {
+          if (operationIds.has(op.operationId)) add(where, `duplicate operationId "${op.operationId}" (also ${operationIds.get(op.operationId)})`);
+          else operationIds.set(op.operationId, where);
+        }
+
+        const responses = op.responses;
+        if (!responses || typeof responses !== 'object' || Object.keys(responses).length === 0) {
+          add(where, 'must define at least one response');
+        } else {
+          for (const [code, rawResponse] of Object.entries(responses)) {
+            if (!/^([1-5]\d\d|[1-5]XX|default)$/.test(code)) add(where, `invalid response key "${code}"`);
+            const response = deref(doc, rawResponse);
+            if (response && typeof response.description !== 'string') add(`${where}.responses.${code}`, 'response needs a description');
+          }
+        }
+
+        const params = [...pathLevel, ...(op.parameters ?? []).map((p) => deref(doc, p)).filter(Boolean)];
+        const seen = new Set();
+        for (const param of params) {
+          if (!param.name || !['query', 'header', 'path', 'cookie'].includes(param.in)) {
+            add(where, `parameter ${JSON.stringify(param.name)} needs a name and a valid "in"`);
+            continue;
+          }
+          const id = `${param.in}:${param.in === 'header' ? param.name.toLowerCase() : param.name}`;
+          if (seen.has(id)) continue; // the same parameter at path and operation level
+          seen.add(id);
+          if (!param.schema && !param.content) add(where, `parameter "${param.name}" needs a schema or content`);
+          if (param.in === 'path') {
+            if (param.required !== true) add(where, `path parameter "${param.name}" must be required`);
+            if (!templated.includes(param.name)) add(where, `path parameter "${param.name}" is not in the path template`);
+          }
+        }
+        for (const name of templated) {
+          if (!params.some((p) => p.in === 'path' && p.name === name)) add(where, `path template variable {${name}} has no matching path parameter`);
+        }
+
+        checkSecurity(op.security, `${where}.security`);
+      }
+    }
+  };
+  checkPathItems(doc.paths, 'paths');
+  checkPathItems(doc.webhooks, 'webhooks');
+
+  return { issues, operations };
+}
+
+const openapiDir = join(root, 'openapi');
+const openapiFiles = (await readdir(openapiDir).catch(() => [])).filter((name) => name.endsWith('.json'));
+const openapiSummaries = [];
+for (const name of openapiFiles) {
+  const rel = `openapi/${name}`;
+  let doc;
+  try {
+    doc = JSON.parse(await readFile(join(openapiDir, name), 'utf8'));
+  } catch (error) {
+    problems.push(`${rel}: invalid JSON: ${error.message}`);
+    continue;
+  }
+  const { issues, operations } = validateOpenApi(doc, rel);
+  problems.push(...issues);
+  if (!issues.length) {
+    openapiSummaries.push(`${rel}: OpenAPI ${doc.openapi} "${doc.info.title}" ${doc.info.version}, ${operations} operations (${Object.keys(doc.paths ?? {}).length} paths, ${Object.keys(doc.webhooks ?? {}).length} webhooks), ${Object.keys(doc.components?.schemas ?? {}).length} schemas`);
+  }
+}
+
 console.log('Questions per chapter:');
 for (const [rel, count] of questionCounts) console.log(`  ${String(count).padStart(3)}  ${rel}`);
 const total = questionCounts.reduce((sum, [, count]) => sum + count, 0);
@@ -317,9 +471,10 @@ console.log(`  ${String(total).padStart(3)}  total\n`);
 
 console.log(`Checked ${files.length} Markdown files, ${linkCount} relative links, ${detailsCount} <details> blocks, ${questionTitles.size} unique question titles.`);
 console.log(`Ran ${runnable.length} runnable examples with Node ${process.version}: ${passed} passed.`);
+for (const summary of openapiSummaries) console.log(`Valid ${summary}.`);
 if (problems.length) {
   console.log(`\n${problems.length} problem(s):`);
   for (const problem of problems) console.log(`  - ${problem}`);
   process.exit(1);
 }
-console.log('All links resolve, every <details> is balanced, question titles are unique and every example prints what it claims.');
+console.log('All links resolve, every <details> is balanced, question titles are unique, every example prints what it claims and the OpenAPI document is valid.');
