@@ -1,0 +1,29 @@
+{
+  "name": "rest-api-design-guide",
+  "version": "1.0.0",
+  "description": "A practical REST API design guide: resource naming, HTTP methods and idempotency, status codes, RFC 9457 problem details, pagination, versioning, auth, rate limiting, caching, idempotency keys, webhooks, uploads, OpenAPI 3.1 and Laravel notes.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node scripts/check.mjs"
+  },
+  "keywords": [
+    "rest-api",
+    "api-design",
+    "http",
+    "openapi",
+    "problem-details",
+    "pagination",
+    "webhooks",
+    "laravel"
+  ],
+  "author": "Muhammad Asim Saleem (https://www.asimsaleem.dev)",
+  "license": "(CC-BY-4.0 AND MIT)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asimcreative/rest-api-design-guide.git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
