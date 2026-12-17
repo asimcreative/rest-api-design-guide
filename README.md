@@ -1,10 +1,24 @@
-# REST API Design Guide
+# REST API Design Guide: best practices with OpenAPI 3.1 and Laravel examples
+
+REST API Design Guide is a free, open-source guide for backend developers that explains how to design REST APIs that are consistent, secure and pleasant to integrate with, from resource naming and status codes to pagination, versioning, webhooks and OpenAPI 3.1, with implementation notes for Laravel. It is written by [Muhammad Asim Saleem](https://www.asimsaleem.dev).
+
+**Start reading: [Resources and Naming](chapters/01-resources-and-naming.md)** · Jump to the [API design checklist](chapters/16-checklist.md) · Get a local copy: `git clone https://github.com/asimcreative/rest-api-design-guide.git`
 
 [![CI](https://github.com/asimcreative/rest-api-design-guide/actions/workflows/ci.yml/badge.svg)](https://github.com/asimcreative/rest-api-design-guide/actions/workflows/ci.yml)
 
-A **practical guide to designing REST APIs** that are consistent, secure and pleasant to integrate with: resource naming, HTTP methods and idempotency, status codes, error responses with RFC 9457 problem details, pagination, filtering, versioning, authentication, rate limiting, caching, idempotency keys, webhooks, file uploads, OpenAPI 3.1 documentation, and implementation notes for Laravel. It ends with a one-page review checklist.
+The 16 chapters cover resource naming, HTTP methods and idempotency, status codes, error responses with RFC 9457 problem details, pagination, filtering, versioning, authentication, rate limiting, caching, idempotency keys, webhooks, file uploads, OpenAPI 3.1 documentation, and implementation notes for Laravel. It ends with a one-page review checklist.
 
 The guide follows current HTTP standards ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) for HTTP semantics, [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111) for caching, [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) for problem details) and says clearly when something is still an IETF draft. Each chapter ends with **self-check questions**, with answers hidden in collapsible blocks.
+
+## Features
+
+- **16 chapters** from resource naming to webhooks and file uploads, each with the reason behind every recommendation and concrete HTTP or code examples.
+- **Standards-based:** follows RFC 9110, RFC 9111 and RFC 9457, and says clearly when something is still an IETF draft.
+- **Self-check questions** at the end of each chapter, with answers in collapsible blocks.
+- **Example OpenAPI 3.1 document** for a small Tasks API that applies the guide's conventions.
+- **Laravel implementation notes** that map every topic to concrete Laravel code.
+- **Runnable examples:** JavaScript examples marked `js run` are executed by `npm test`, which checks their output against the comments.
+- **One-page review checklist** for designing and reviewing APIs.
 
 ## Contents
 
@@ -35,6 +49,32 @@ The example **OpenAPI 3.1 document**, [`openapi/openapi.json`](openapi/openapi.j
 - **Reviewing pull requests:** link to the relevant section instead of re-explaining conventions; the checklist works well as a review template.
 - **Preparing for interviews:** the self-check questions at the end of each chapter cover what API design interviews ask about, from status codes to idempotency and webhooks.
 - **Laravel developers:** chapter 15 maps every topic to concrete Laravel code.
+
+## FAQ
+
+### Is the REST API Design Guide free?
+
+Yes. The text is licensed under CC BY 4.0, and the code examples, the OpenAPI example and the scripts under MIT, so you can use and adapt them, including commercially, with credit.
+
+### Should a REST API return 400 or 422 for validation errors?
+
+A practical, widely used split is `400` when the request cannot be parsed or is structurally wrong, and `422` when it parses fine but fails validation or business rules. Use it consistently and return details in a problem details body; see [Status Codes](chapters/03-status-codes.md).
+
+### When should I use PUT instead of PATCH?
+
+Use `PUT` when the client has the full representation and wants to replace the resource. Use `PATCH` to change some fields without sending everything; see [HTTP Methods and Idempotency](chapters/02-http-methods-and-idempotency.md).
+
+### Should I use offset or cursor pagination?
+
+Offset pagination suits admin tables with page numbers and small or rarely changing data. Cursor (keyset) pagination suits feeds, large or fast-changing tables and data exports, because pages stay stable when rows are added; see [Pagination](chapters/05-pagination.md).
+
+### How should I version a REST API?
+
+URL path versioning with major versions only (`/v1`, `/v2`) is the most common choice and a sensible default, and the guide shows how to evolve an API without a new version for as long as possible; see [Versioning and Deprecation](chapters/07-versioning-and-deprecation.md).
+
+### Do I need Laravel to use this guide?
+
+No. The principles in chapters 1 to 14 and the checklist apply to any language or framework; [chapter 15](chapters/15-laravel-implementation-notes.md) maps each topic to Laravel code.
 
 ## Runnable examples and checks
 
