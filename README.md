@@ -1,5 +1,7 @@
 # REST API Design Guide
 
+[![CI](https://github.com/asimcreative/rest-api-design-guide/actions/workflows/ci.yml/badge.svg)](https://github.com/asimcreative/rest-api-design-guide/actions/workflows/ci.yml)
+
 A **practical guide to designing REST APIs** that are consistent, secure and pleasant to integrate with: resource naming, HTTP methods and idempotency, status codes, error responses with RFC 9457 problem details, pagination, filtering, versioning, authentication, rate limiting, caching, idempotency keys, webhooks, file uploads, OpenAPI 3.1 documentation, and implementation notes for Laravel. It ends with a one-page review checklist.
 
 The guide follows current HTTP standards ([RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) for HTTP semantics, [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111) for caching, [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) for problem details) and says clearly when something is still an IETF draft. Each chapter ends with **self-check questions**, with answers hidden in collapsible blocks.
