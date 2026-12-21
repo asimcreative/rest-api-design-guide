@@ -332,7 +332,8 @@ class DeliverWebhook implements ShouldQueue
     {
         $body = json_encode($this->payload, JSON_THROW_ON_ERROR);
         $timestamp = time();
-        $signature = base64_encode(hash_hmac('sha256', "{$this->messageId}.{$timestamp}.{$body}", $this->endpoint->secret, true));
+        $key = base64_decode(Str::after($this->endpoint->secret, 'whsec_')); // Standard Webhooks secrets are base64
+        $signature = base64_encode(hash_hmac('sha256', "{$this->messageId}.{$timestamp}.{$body}", $key, true));
 
         Http::timeout(10)
             ->withHeaders([
