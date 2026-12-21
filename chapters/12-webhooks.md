@@ -51,25 +51,27 @@ const { createHmac, timingSafeEqual } = require('node:crypto');
 
 function sign(secret, id, timestamp, rawBody) {
   const signedContent = `${id}.${timestamp}.${rawBody}`;
-  return 'v1,' + createHmac('sha256', secret).update(signedContent).digest('base64');
+  const key = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
+  return 'v1,' + createHmac('sha256', key).update(signedContent).digest('base64');
 }
 
 function verify(secret, headers, rawBody, nowSeconds, toleranceSeconds = 300) {
   const id = headers['webhook-id'];
   const timestamp = Number(headers['webhook-timestamp']);
-  if (!id || !Number.isInteger(timestamp)) return 'missing headers';
+  const signatures = headers['webhook-signature'];
+  if (!id || !signatures || !Number.isInteger(timestamp)) return 'missing headers';
   if (Math.abs(nowSeconds - timestamp) > toleranceSeconds) return 'timestamp outside tolerance';
 
   const expected = Buffer.from(sign(secret, id, timestamp, rawBody));
   // The header may contain several space-separated signatures during secret rotation
-  const valid = headers['webhook-signature'].split(' ').some((candidate) => {
+  const valid = signatures.split(' ').some((candidate) => {
     const given = Buffer.from(candidate);
     return given.length === expected.length && timingSafeEqual(given, expected);
   });
   return valid ? 'valid' : 'invalid signature';
 }
 
-const secret = 'whsec_test_secret';
+const secret = 'whsec_' + Buffer.from('an example key of 24+ bytes').toString('base64');
 const body = JSON.stringify({ id: 'evt_1', type: 'task.completed', data: { id: 'task_1' } });
 const sentAt = 1781568000;
 const headers = {
@@ -80,12 +82,15 @@ const headers = {
 
 console.log(verify(secret, headers, body, sentAt + 2));                          // → valid
 console.log(verify(secret, headers, body.replace('task_1', 'task_2'), sentAt + 2)); // → invalid signature
-console.log(verify('wrong_secret', headers, body, sentAt + 2));                  // → invalid signature
+console.log(verify('whsec_d3Jvbmcga2V5', headers, body, sentAt + 2));            // → invalid signature
 console.log(verify(secret, headers, body, sentAt + 3600));                       // → timestamp outside tolerance
+console.log(verify(secret, { ...headers, 'webhook-signature': undefined }, body, sentAt + 2)); // → missing headers
 ```
 
 Key points for the documentation you give integrators:
 
+- in Standard Webhooks, the part of the secret after `whsec_` is **base64**, and the decoded bytes are the HMAC key. Using the text itself as the key gives signatures that the ready-made libraries reject;
+- answer a request without the signature headers with `400`; do not let the missing header crash the handler;
 - verify against the **raw request body** exactly as received; parsing and re-serializing JSON changes bytes and breaks the signature;
 - compare signatures in **constant time** (`timingSafeEqual`, `hash_equals` in PHP);
 - reject old timestamps (for example, more than five minutes off) to block **replay attacks**, and remember processed message IDs;
