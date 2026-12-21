@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Idempotency Keys chapter: the example left a key "in progress" forever when the operation threw, so every retry got `409`, and it stored `5xx` responses although the text advises against it. It now releases the key in both cases, and the chapter says when releasing is safe.
+- Laravel notes: the webhook job now decodes the `whsec_` secret like the Webhooks chapter does.
 - Webhooks chapter: the signature example used the `whsec_` secret as plain text, so its signatures did not match the Standard Webhooks libraries the chapter recommends. It now decodes the base64 key as the specification says. A request without the `webhook-signature` header no longer crashes the example; it returns `missing headers`.
 - Example OpenAPI document: `GET`, `PATCH` and `DELETE /tasks/{taskId}` now document the `429` rate limit response, like the project task endpoints already did, and `PATCH` documents `400` for a malformed JSON body. Clients generated from the document now know these errors can happen.
 

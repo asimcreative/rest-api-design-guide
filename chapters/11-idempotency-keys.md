@@ -35,7 +35,7 @@ The `Idempotency-Key` header is being standardized by the IETF HTTPAPI working g
 7. **Same key, different fingerprint**: the client reused a key for a different request. Return `422 Unprocessable Content` with a problem details body.
 8. **Expire keys** after a documented period (24 hours is common) and document it.
 
-Decide which outcomes are stored. Successful responses and deterministic client errors (validation failures) are usually stored; for server errors (`5xx`), many APIs release the key so the client can retry with the same key.
+Decide which outcomes are stored. Successful responses and deterministic client errors (validation failures) are usually stored; for server errors (`5xx`), many APIs release the key so the client can retry with the same key. Release it on an unexpected exception too: a key left "in progress" answers every retry with `409`. Only release a key when you know the work was rolled back; if the payment may have gone through, keep the key and resolve the outcome first.
 
 ```js run
 const { createHash } = require('node:crypto');
@@ -60,8 +60,14 @@ async function handle({ clientId, key, method, path, body }, processRequest) {
   }
 
   records.set(recordKey, { fingerprint: print, state: 'in_progress' }); // must be atomic in production
-  const response = await processRequest(body);
-  records.set(recordKey, { fingerprint: print, state: 'done', response });
+  let response;
+  try {
+    response = await processRequest(body);
+  } finally {
+    // Crashed or 5xx: release the key, or every retry gets 409 until the record expires
+    if (!response || response.status >= 500) records.delete(recordKey);
+    else records.set(recordKey, { fingerprint: print, state: 'done', response });
+  }
   return response;
 }
 
@@ -89,6 +95,12 @@ async function main() {
   const concurrent = { ...request, key: 'key-xyz' };
   const [a, b] = await Promise.all([handle(concurrent, slow), handle(concurrent, slow)]);
   console.log(a.status, b.status);                             // → 201 409
+
+  // The first attempt crashes; the retry with the same key must be able to run
+  const failing = { ...request, key: 'key-err' };
+  const crash = async () => { throw new Error('database unavailable'); };
+  await handle(failing, crash).catch((error) => console.log(error.message)); // → database unavailable
+  console.log((await handle(failing, createPayment)).status);  // → 201
 }
 main();
 ```
